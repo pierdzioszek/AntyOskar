@@ -1,6 +1,5 @@
 /* ============================================================
-   ANTYOSKAR – panel filtrów i funkcji dla karachan.org
-   (oskar = niechciany użytkownik; skrypt pomaga się go pozbyć z widoku)
+   AntyOskar - twój elektroniczny kompan lurku.
    Wklej do: Ustawienia → Własny JS (jedyny skrypt; zastępuje wszystkie poprzednie).
    Ustawienia panelu zapisują się w localStorage (klucz karabin_filters_v1; nazwa zostaje ze starych czasów, żeby ustawienia nie przepadły).
 
@@ -19,7 +18,7 @@
 
   const DEFAULTS = {
     features: {
-      poll: true, portrait: true, karalinka: true, words: true, files: true, videos: true,
+      poll: true, portrait: true, karalinka: true, words: true, files: true, videos: true, formResize: true,
       botStatus: true, banner: true, navNames: true, hideBtn: true,
     },
     ratio: 1.2,          // próg "pionowego" wideo: wysokość / szerokość
@@ -33,6 +32,7 @@
     native: true,        // ukrywaj tak jak ręcznie: zapis w ustawieniach strony (lista „Ukryte wątki”, katalog)
     auto: {},            // wątki ukryte przez skrypt: {"b:123": {why, t}}
     ignore: {},          // wątki, które użytkownik sam odkrył: filtr ich nie rusza
+    form: { ex: 0, h: 0 }, // rozmiar okna komentarza: dodatkowa szerokość (px, symetrycznie) i wysokość (0 = domyślna)
     openVideos: false,
     videos: [],          // zakazane filmiki: {key, title, author, url, added}
     channels: [],        // zakazane kanały YouTube (nazwy)
@@ -74,6 +74,7 @@
     const out = Object.assign({}, DEFAULTS, saved, { features: Object.assign({}, DEFAULTS.features, saved.features || {}) });
     out.keys = Object.assign({}, DEFAULTS.keys, saved.keys || {});
     out.wordsOff = (Array.isArray(saved.wordsOff) ? saved.wordsOff : []).filter((x) => typeof x === 'string');
+    out.form = Object.assign({ ex: 0, h: 0 }, saved.form && typeof saved.form === 'object' ? saved.form : {});
     out.auto = saved.auto && typeof saved.auto === 'object' ? saved.auto : {};
     out.ignore = saved.ignore && typeof saved.ignore === 'object' ? saved.ignore : {};
     out.videos = (Array.isArray(saved.videos) ? saved.videos : []).filter((e) => e && typeof e.key === 'string' && e.key);
@@ -285,6 +286,87 @@
     menu.style.setProperty('--kl-navfix', (Math.round((inner - avg) * 10) / 10) + 'px');
   };
 
+  /* ---------- rozciągane okno komentarza (jak na starym silniku) ---------- */
+  let formGrip = null, formTa = null, formTd = null, formRO = null, formPrev = null, formOrig = null;
+  // oryginalne style inline (np. width ustawione przez stronę) – wracamy do nich zamiast je kasować
+  const stash = (el) => { const o = {}; ['width', 'max-width', 'height'].forEach((k) => { o[k] = [el.style.getPropertyValue(k), el.style.getPropertyPriority(k)]; }); return o; };
+  const unstash = (el, o, keys) => keys.forEach((k) => { if (o && o[k][0]) el.style.setProperty(k, o[k][0], o[k][1]); else el.style.removeProperty(k); });
+  const formTable = () => $('#postform table.postForm, #postform .postForm, #postForm');
+  const gripPlace = () => {
+    if (!formGrip || !formTa || !formTa.isConnected) return;
+    formGrip.style.left = (formTa.offsetLeft + formTa.offsetWidth - 16) + 'px';
+    formGrip.style.top = (formTa.offsetTop + formTa.offsetHeight - 16) + 'px';
+  };
+  const maxExtra = (t0) => Math.max(0, document.documentElement.clientWidth - 24 - t0);
+  // wymiary „naturalne” (bez naszych nadpisań), potem nakładamy zapisany rozmiar
+  const natural = () => {
+    const tb = formTable();
+    unstash(tb, formOrig && formOrig.tb, ['width', 'max-width']); unstash(formTa, formOrig && formOrig.ta, ['width', 'max-width']);
+    return { t0: tb.getBoundingClientRect().width, a0: formTa.getBoundingClientRect().width };
+  };
+  const setFormSize = (t0, a0, ex, h) => {
+    const tb = formTable();
+    if (ex > 0) {
+      tb.style.setProperty('width', (t0 + ex) + 'px', 'important'); tb.style.setProperty('max-width', 'none', 'important');
+      formTa.style.setProperty('width', (a0 + ex) + 'px', 'important'); formTa.style.setProperty('max-width', 'none', 'important');
+    } else { unstash(tb, formOrig && formOrig.tb, ['width', 'max-width']); unstash(formTa, formOrig && formOrig.ta, ['width', 'max-width']); }
+    if (h > 0) formTa.style.setProperty('height', h + 'px', 'important'); else unstash(formTa, formOrig && formOrig.ta, ['height']);
+    gripPlace();
+  };
+  const applyFormSize = () => {
+    if (!formTa || !formTa.isConnected || !formTable()) return;
+    const { t0, a0 } = natural();
+    S.form.ex = clamp(S.form.ex, 0, maxExtra(t0));
+    setFormSize(t0, a0, S.form.ex, S.form.h);
+  };
+  const mountForm = () => {
+    const ta = $('#postform textarea[name="com"]');
+    const tb = formTable();
+    if (!ta || !tb) return;
+    if (formTa === ta && formGrip && formGrip.isConnected) return;
+    unmountForm();
+    formTa = ta; formTd = ta.parentElement;
+    formOrig = { tb: stash(tb), ta: stash(ta) };
+    formPrev = { resize: ta.style.resize, tdPos: formTd.style.position };
+    ta.style.setProperty('resize', 'none', 'important');
+    if (getComputedStyle(formTd).position === 'static') formTd.style.position = 'relative';
+    formGrip = h('div', { class: 'kl-grip', title: 'Przeciągnij: okno rośnie na boki (równo z obu stron) i w dół. Dwuklik: rozmiar domyślny.' });
+    formTd.appendChild(formGrip);
+    if (window.ResizeObserver) { formRO = new ResizeObserver(gripPlace); formRO.observe(ta); }
+    formGrip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const tbl = formTable();
+      const curEx = S.form.ex;
+      const tw = tbl.getBoundingClientRect().width, aw = ta.getBoundingClientRect().width, ah = ta.getBoundingClientRect().height;
+      const t0 = tw - curEx, a0 = aw - curEx, max = maxExtra(t0);
+      const sx = e.clientX, sy = e.clientY;
+      formGrip.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        // tabela jest wyśrodkowana, więc dodajemy 2 × przesunięcie: uchwyt zostaje pod kursorem, a okno rośnie na obie strony
+        S.form.ex = clamp(Math.round(curEx + 2 * (ev.clientX - sx)), 0, max);
+        S.form.h = Math.max(60, Math.round(ah + (ev.clientY - sy)));
+        setFormSize(t0, a0, S.form.ex, S.form.h);
+      };
+      const up = () => { formGrip.removeEventListener('pointermove', move); formGrip.removeEventListener('pointerup', up); formGrip.removeEventListener('pointercancel', up); save(); };
+      formGrip.addEventListener('pointermove', move); formGrip.addEventListener('pointerup', up); formGrip.addEventListener('pointercancel', up);
+    });
+    formGrip.addEventListener('dblclick', () => { S.form = { ex: 0, h: 0 }; save(); applyFormSize(); });
+    applyFormSize();
+  };
+  const unmountForm = () => {
+    formRO && formRO.disconnect(); formRO = null;
+    if (formGrip) formGrip.remove();
+    if (formTa) {
+      unstash(formTa, formOrig && formOrig.ta, ['width', 'max-width', 'height']);
+      if (formPrev && formPrev.resize) formTa.style.resize = formPrev.resize; else formTa.style.removeProperty('resize');
+    }
+    const tb = formTable();
+    if (tb && formOrig) unstash(tb, formOrig.tb, ['width', 'max-width']);
+    if (formTd && formPrev) formTd.style.position = formPrev.tdPos;
+    formGrip = formTa = formTd = formPrev = formOrig = null;
+  };
+
   /* ---------- zmiany w DOM: [-] zamiast [Ukryj], banner ---------- */
   const hbMarkers = new WeakMap();
   const moveHideBtns = () => {
@@ -414,12 +496,20 @@
       hint: 'przycisk ukrywania wątku przeniesiony za [Odpowiedz]',
       on: moveHideBtns, off: restoreHideBtns, nodes: moveHideBtns,
     },
+    {
+      id: 'formResize', group: 'look', label: 'Rozciągane okno komentarza',
+      hint: 'róg okna pisania: poszerza na boki (równo z obu stron) i w dół; dwuklik w uchwyt = reset',
+      on: () => mountForm(), off: () => unmountForm(), nodes: () => mountForm(),
+    },
   ];
   const GROUPS = { threads: 'Ukrywanie wątków', look: 'Wygląd strony' };
 
   /* ---------- CSS ---------- */
   const BASE_CSS = `
 html:not(.kl-reveal) .kl-hide{display:none !important}
+.kl-grip{position:absolute;width:16px;height:16px;cursor:nwse-resize;touch-action:none;z-index:2;opacity:.75;
+  background:linear-gradient(135deg,transparent 0 45%,currentColor 45% 52%,transparent 52% 62%,currentColor 62% 69%,transparent 69% 79%,currentColor 79% 86%,transparent 86%)}
+.kl-grip:hover{opacity:1}
 html.kl-reveal .thread.kl-hide{opacity:.5;outline:1px dashed var(--klp-acc,var(--link-color,currentColor));outline-offset:-1px}
 html.kl-reveal .thread.kl-hide::before{content:"Ukryte filtrem: " attr(data-kl-why);display:block;font-size:.85em;padding:2px 6px;opacity:.85}
 html.kl-reveal hr.kl-hide{opacity:.5}
@@ -1219,7 +1309,12 @@ html.kl-reveal hr.kl-hide{opacity:.5}
   });
   const EVENTS = ['mutsuba:posts-added', 'mutsuba:chunk-restored', 'mutsuba:prefs-changed'];
   const onEvent = () => { refreshSoon(); placeSoon(); };
-  const onResize = () => { placeSoon(); later(() => { if (S.features.navNames) safe(fixNavGap); }, 120); };
+  let winTimer = 0;
+  const onWinResize = () => {          // tylko przy zmianie rozmiaru okna (nie przy przewijaniu): pasek działów i okno komentarza
+    clearTimeout(winTimer);
+    winTimer = later(() => { if (S.features.navNames) safe(fixNavGap); if (formTa) safe(applyFormSize); }, 150);
+  };
+  const onResize = () => placeSoon();
   const themeLink = document.getElementById('theme-css');
   const onTheme = () => later(() => { syncTheme(); placeSoon(); if (S.features.navNames) safe(fixNavGap); }, 50);
 
@@ -1237,6 +1332,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
   domMO.observe(document.body, { childList: true, subtree: true });
   EVENTS.forEach((e) => window.addEventListener(e, onEvent));
   window.addEventListener('resize', onResize);
+  window.addEventListener('resize', onWinResize);
   window.addEventListener('scroll', onResize, { passive: true });
   document.addEventListener('click', onFileBtn, true);
   document.addEventListener('keydown', onKey, true);
@@ -1248,7 +1344,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
     dead = true; timers.forEach(clearTimeout); if (raf) cancelAnimationFrame(raf);
     domMO.disconnect(); navMO && navMO.disconnect(); watcherRO && watcherRO.disconnect(); watcherMO && watcherMO.disconnect();
     EVENTS.forEach((e) => window.removeEventListener(e, onEvent));
-    window.removeEventListener('resize', onResize); window.removeEventListener('scroll', onResize);
+    window.removeEventListener('resize', onResize); window.removeEventListener('resize', onWinResize); window.removeEventListener('scroll', onResize);
     document.removeEventListener('click', onFileBtn, true);
     document.removeEventListener('keydown', onKey, true); keyStop && keyStop();
     toastEl && toastEl.remove();
