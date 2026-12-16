@@ -2,7 +2,7 @@
 Twój elektroniczny kompan lurku. 
 Karabin: notatki techniczne (karachan.org, silnik Mutsuba)
 
-Źródło: archiwum frontendu (TypeScript) udostępnione 2026-12-16 oraz zapisane strony wątków. Aktualny skrypt: antyoskar.js (projekt nazywa się AntyOskar; „oskar” to w slangu karachana niechciany użytkownik; panel filtrów wklejany w Własny JS). Klucz localStorage został karabin_filters_v1, żeby nie zgubić ustawień.
+Źródło: archiwum frontendu (TypeScript) udostępnione 2026-12-16 oraz zapisane strony wątków. Aktualny skrypt: antyoskar.js (projekt nazywa się AntyOskar; panel filtrów wklejany w Własny JS). Klucz localStorage został karabin_filters_v1, żeby nie zgubić ustawień.
 
 Własny JS / CSS
 Własny JS to new Function(code): odpala się raz przy starcie (przed initUX, więc przyciski .hideEntryBtn powstają dopiero później) i ponownie po „Zapisz" w ustawieniach (force). Skrypt musi sprzątać po poprzedniej instancji (window.__klCleanup) i nie zostawiać timerów.
