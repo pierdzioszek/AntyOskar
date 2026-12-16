@@ -19,7 +19,7 @@
   const DEFAULTS = {
     features: {
       poll: true, portrait: true, karalinka: true, words: true, files: true, videos: true, formResize: true,
-      botStatus: true, banner: true, navNames: true, hideBtn: true,
+      botStatus: true, banner: true, navNames: true, hideBtn: true, hiddenBoards: true,
     },
     ratio: 1.2,          // próg "pionowego" wideo: wysokość / szerokość
     wordsOff: [],        // wpisy z listy wyłączone oczkiem (zostają na liście, ale nie działają)
@@ -367,6 +367,44 @@
     formGrip = formTa = formTd = formPrev = formOrig = null;
   };
 
+  /* ---------- ukryte deski na końcu paska ---------- */
+  const HIDDEN_BOARDS = [
+    { short: 'элита', path: '/%D1%8D%D0%BB%D0%B8%D1%82%D0%B0/', title: 'Элита' },
+    { short: 'test', path: '/test/', title: 'Test' },
+    { short: 'wykop', path: '/wykop/', title: 'Wykop' },
+  ];
+  const addBoards = () => {
+    const menu = document.getElementById('menu');
+    if (!menu) return;
+    const groups = $$('.navGroup', menu);
+    const grp = groups[groups.length - 1];
+    if (!grp) return;
+    const existing = $$('a[data-short]', menu).map((a) => (a.getAttribute('href') || '').toLowerCase());
+    let anchor = null, last = null;
+    $$('a[data-kl-board]', menu).forEach((a) => { last = a; });
+    const closing = $$('.navBrackets', grp).pop();       // zamykający „]”
+    HIDDEN_BOARDS.forEach((b) => {
+      if (menu.querySelector('a[data-kl-board="' + b.short + '"]')) return;
+      const lower = b.path.toLowerCase();
+      if (existing.some((x) => x === lower || x === decodeURIComponent(lower))) return;   // strona sama już ją pokazuje
+      const a = h('a', { href: b.path, title: b.title + ' (ukryta deska)', 'data-short': b.short, 'data-linktype': '2', 'data-kl-board': b.short }, b.short);
+      const ref = closing && closing.parentNode === grp ? closing : null;
+      const nb = $$('a[data-short]', grp).filter((x) => !x.dataset.klBoard).pop();       // odstęp robimy tak samo jak między linkami strony
+      const gap = !nb || (nb.nextSibling && nb.nextSibling.nodeType === 3 && !nb.nextSibling.textContent.trim() && nb.nextSibling.textContent.length > 0);
+      if (gap) { const sp = document.createTextNode(' '); sp.klBoard = true; grp.insertBefore(sp, ref); }
+      grp.insertBefore(a, ref);
+    });
+    fixNavGap();
+  };
+  const removeBoards = () => {
+    $$('#menu a[data-kl-board]').forEach((a) => {
+      const prev = a.previousSibling;
+      if (prev && prev.nodeType === 3 && prev.klBoard) prev.remove();
+      a.remove();
+    });
+    fixNavGap();
+  };
+
   /* ---------- zmiany w DOM: [-] zamiast [Ukryj], banner ---------- */
   const hbMarkers = new WeakMap();
   const moveHideBtns = () => {
@@ -483,6 +521,11 @@
       id: 'banner', group: 'look', label: 'Banner na górze',
       css: '.boardBannerImgWrap{display:none !important}',
       on: bannerOn, off: bannerOff,
+    },
+    {
+      id: 'hiddenBoards', group: 'look', label: 'Ukryte deski na pasku',
+      hint: 'dodaje /элита/, /test/ i /wykop/ na końcu listy desek',
+      on: addBoards, off: removeBoards, nodes: addBoards,
     },
     {
       id: 'navNames', group: 'look', label: 'Pasek działów: same nazwy',
