@@ -628,6 +628,14 @@ html.kl-reveal hr.kl-hide{opacity:.5}
 #${ID.panel} .klp-foot{padding:6px 10px;border-top:1px solid var(--klp-bd,var(--border-color,var(--box-border,#888)));font-size:.9em}
 #${ID.panel} .klp-foot .klp-links{display:flex;gap:12px;margin-top:4px}
 #${ID.panel} .klp-link{background:none;border:0;padding:0;color:var(--klp-acc,var(--link-color,inherit));cursor:pointer;font:inherit}
+#${ID.panel} .klp-hint[hidden]{display:none}
+#${ID.panel} .klp-infolink{text-align:left}
+#${ID.panel} .klp-infolink:disabled{color:inherit;cursor:default;text-decoration:none;opacity:.8}
+.kl-eyebtn{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;width:14px;height:14px;padding:0;margin:0 0 0 4px;
+  background:none;border:0;cursor:pointer;color:inherit;opacity:.7}
+.kl-eyebtn:hover{opacity:1}
+.kl-eyebtn.on{opacity:1;color:var(--klp-acc,var(--link-color,currentColor))}
+.kl-eyebtn svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #${ID.panel} .klp-link:hover{color:var(--link-hover,inherit);text-decoration:underline}
 `;
 
@@ -684,8 +692,12 @@ html.kl-reveal hr.kl-hide{opacity:.5}
     S.auto = {};
   };
   const pruneOld = () => {
-    const lim = Date.now() - 30 * 864e5;
-    [S.auto, S.ignore].forEach((m) => Object.keys(m).forEach((k) => { const v = m[k]; const tm = typeof v === 'number' ? v : v && v.t; if (!tm || tm < lim) delete m[k]; }));
+    const now = Date.now();
+    [S.auto, S.ignore].forEach((m) => Object.keys(m).forEach((k) => {
+      const v = m[k]; const tm = typeof v === 'number' ? v : v && v.t;
+      const lim = now - (v && v.w ? 180 : 30) * 864e5;          // wyjątki ustawione okiem trzymamy pół roku
+      if (!tm || tm < lim) delete m[k];
+    }));
   };
 
   // local = ukrycie wyłącznie w widoku (klasa kl-hide); w trybie „jak ręcznie” znaczniki są tylko do statystyk
@@ -701,6 +713,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
       if (hr) hr.classList.remove('kl-hide');
     }
   };
+  let revealOn = false;
   const evaluate = (list) => {
     if (isThreadPage()) return;
     const useNative = nativeActive();
@@ -709,7 +722,11 @@ html.kl-reveal hr.kl-hide{opacity:.5}
     let dirty = false;
     list.forEach((t) => {
       let r = reasonFor(t);
-      const key = useNative ? threadKey(t) : '';
+      const tk = threadKey(t);
+      if (r && tk && S.ignore[tk]) { r = null; t.dataset.klExc = '1'; }   // wyjątek: nie ukrywamy (znacznik potrzebny okowi)
+      else delete t.dataset.klExc;
+      const key = useNative ? tk : '';
+      if (revealOn) { mark(t, r, true); return; }                    // pokazujemy tymczasowo: z ramką i powodem, bez zmian w ustawieniach strony
       if (!key) { mark(t, r, true); return; }
       const owned = !!S.auto[key];
       if (r) {
@@ -735,6 +752,58 @@ html.kl-reveal hr.kl-hide{opacity:.5}
   };
   const evaluateNew = () => { evaluate($$('.thread:not([data-kl-done])')); };
 
+
+  /* ---------- tymczasowe odkrycie ukrytych wątków + wyjątki (oko) ---------- */
+  const EYE_SVG_ON = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
+  const EYE_SVG_OFF = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" opacity=".45"/><circle cx="12" cy="12" r="3" opacity=".45"/><path d="M3 3l18 18"/>';
+  const paintEye = (btn, on) => {
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', String(on));
+    btn.title = on ? 'Wyjątek: ten wątek nie będzie ukrywany przez AntyOskara (kliknij, aby cofnąć)' : 'Kliknij, aby ten wątek nie był ukrywany (wyjątek)';
+    btn.firstChild.innerHTML = on ? EYE_SVG_ON : EYE_SVG_OFF;
+  };
+  const decorateEyes = () => {
+    $$('.thread').forEach((t) => {
+      let eye = $('.kl-eyebtn', t);
+      const info = $('.post.op .postInfo', t);
+      const key = threadKey(t);
+      if (!(revealOn && (t.dataset.klKey || t.dataset.klExc) && info && key && !isThreadPage())) { if (eye) eye.remove(); return; }
+      if (!eye) {
+        eye = h('button', { type: 'button', class: 'kl-eyebtn', 'aria-label': 'Wyjątek od filtrów AntyOskara' });
+        eye.append(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
+        eye.firstChild.setAttribute('viewBox', '0 0 24 24'); eye.firstChild.setAttribute('aria-hidden', 'true');
+        eye.addEventListener('click', (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const k = threadKey(t);
+          if (!k) return;
+          if (S.ignore[k]) delete S.ignore[k]; else { S.ignore[k] = { t: Date.now(), w: 1 }; delete S.auto[k]; }
+          save(); paintEye(eye, !!S.ignore[k]);
+        });
+        paintEye(eye, !!S.ignore[key]);
+      }
+      const hb = $('.hideEntryBtn', info);
+      if (hb) { if (hb.nextSibling !== eye) hb.after(eye); } else if (eye.parentNode !== info) info.append(' ', eye);
+    });
+  };
+  const startReveal = () => {
+    if (revealOn) return;
+    if (nativeActive()) {                  // wątki ukryte przez nas wyciągamy z listy strony na czas odkrycia
+      const nat = (readNative() || {}).hiddenThreads || {};
+      const keys = $$('.thread[data-kl-key]').map(threadKey).filter((k) => k && nat[k] && S.auto[k]);
+      keys.forEach((k) => { delete S.auto[k]; });
+      save(); nativeApply([], keys);
+    }
+    revealOn = true; rootEl.classList.add('kl-reveal');
+    evaluateAll(); decorateEyes(); updateInfo();
+  };
+  const stopReveal = () => {
+    if (!revealOn) return;
+    revealOn = false; rootEl.classList.remove('kl-reveal');
+    decorateEyes();                       // usuwa oczy
+    evaluateAll();                        // ukrywa ponownie wszystko poza wyjątkami
+    updateInfo();
+  };
+
   /* ---------- panel ---------- */
   let panel = null, nav = null;
   const ui = { folds: {}, checks: {}, subs: {}, ratio: null, words: null, whole: null, fold: null, wordsNote: null, info: null, reveal: null, collapse: null };
@@ -747,10 +816,16 @@ html.kl-reveal hr.kl-hide{opacity:.5}
     hidden.forEach((t) => { byKey[t.dataset.klKey] = (byKey[t.dataset.klKey] || 0) + 1; });
     const names = { poll: 'ankiety', portrait: 'wideo', karalinka: '@karalinka', words: 'słowa', files: 'pliki', videos: 'filmiki' };
     const parts = Object.keys(byKey).map((k) => (names[k] || k) + ' ' + byKey[k]);
+    const detail = hidden.length + (parts.length ? ' (' + parts.join(', ') + ')' : '');
     const txt = isThreadPage()
       ? 'W otwartym wątku filtry nie działają.'
-      : 'Ukryto na tej stronie: ' + hidden.length + (parts.length ? ' (' + parts.join(', ') + ')' : '');
-    if (ui.info.textContent !== txt) ui.info.textContent = txt;
+      : revealOn ? 'Pokazano tymczasowo: ' + detail + ' · ukryj ponownie' : 'Ukryto na tej stronie: ' + detail;
+    const clickable = !isThreadPage() && (hidden.length > 0 || revealOn);
+    if (ui.infoBtn.textContent !== txt) ui.infoBtn.textContent = txt;
+    ui.infoBtn.disabled = !clickable;
+    ui.infoBtn.title = clickable ? (revealOn ? 'Kliknij, aby ukryć wątki z powrotem (poza wyjątkami)' : 'Kliknij, aby tymczasowo pokazać ukryte wątki') : '';
+    ui.infoBtn.setAttribute('aria-pressed', String(revealOn));
+    ui.infoNote.hidden = !revealOn;
     if (ui.wordsNote) {
       const n = byKey.words || 0;
       const msg = wordErrors.length
@@ -906,16 +981,14 @@ html.kl-reveal hr.kl-hide{opacity:.5}
       return h('div', { class: 'klp-keyrow' }, h('span', null, k.label), h('span', { class: 'klp-keyctl' }, btn, def));
     });
     body.append(h('div', { class: 'klp-sec' }, 'Skróty klawiszowe'), h('div', { class: 'klp-sub', style: 'margin-left:0' }, ...mkFold('openKeys', 'Zmień skróty', ...keyRows, ui.keyNote)));
-    ui.info = h('div', { role: 'status' });
-    ui.reveal = h('button', { type: 'button', class: 'klp-link', 'aria-pressed': 'false' }, '[Pokaż ukryte]');
-    ui.reveal.addEventListener('click', () => {
-      const on = document.documentElement.classList.toggle('kl-reveal');
-      ui.reveal.textContent = on ? '[Ukryj znów]' : '[Pokaż ukryte]';
-      ui.reveal.setAttribute('aria-pressed', String(on));
-    });
+    ui.infoBtn = h('button', { type: 'button', class: 'klp-link klp-infolink', 'aria-pressed': 'false' });
+    ui.infoBtn.addEventListener('click', () => { if (revealOn) stopReveal(); else startReveal(); });
+    ui.infoNote = h('small', { class: 'klp-hint', hidden: true }, 'Kliknij oko przy wątku (obok [-]), aby dodać go do wyjątków: nie będzie ukrywany.');
+    ui.info = h('div', { role: 'status' }, ui.infoBtn, ui.infoNote);
     const reset = h('button', { type: 'button', class: 'klp-link' }, '[Przywróć domyślne]');
     reset.addEventListener('click', () => {
       if (!confirm('Przywrócić ustawienia domyślne? Listy słów, plików, filmików i kanałów zostaną wyczyszczone.')) return;
+      if (revealOn) { revealOn = false; rootEl.classList.remove('kl-reveal'); decorateEyes(); }
       revertAllAuto();
       FEATURES.forEach((f) => { if (S.features[f.id] && f.off) safe(f.off); });
       const keep = { panelOpen: S.panelOpen };
@@ -924,7 +997,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
       FEATURES.forEach((f) => { if (S.features[f.id] && f.on) safe(f.on); });
       evaluateAll(); syncUI(); renderFiles(); renderVideos(); place();
     });
-    const foot = h('div', { class: 'klp-foot' }, ui.info, h('div', { class: 'klp-links' }, ui.reveal, reset));
+    const foot = h('div', { class: 'klp-foot' }, ui.info, h('div', { class: 'klp-links' }, reset));
 
     ui.collapse = h('button', { type: 'button', title: 'Zwiń / Rozwiń' }, '−');
     ui.collapse.addEventListener('click', () => { S.collapsed = !S.collapsed; save(); syncUI(); place(); });
@@ -1343,6 +1416,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
   const applyDom = () => {
     FEATURES.forEach((f) => { if (f.nodes && S.features[f.id]) safe(f.nodes); });
     evaluateNew();
+    if (revealOn) decorateEyes();
     updateInfo();
   };
   const refreshSoon = () => { clearTimeout(debounce); debounce = later(applyDom, 100); };
@@ -1394,7 +1468,8 @@ html.kl-reveal hr.kl-hide{opacity:.5}
     themeLink && themeLink.removeEventListener('load', onTheme);
     FEATURES.forEach((f) => { if (S.features[f.id] && f.off) safe(f.off); });
     $$('.kl-hide').forEach((e) => e.classList.remove('kl-hide'));
-    $$('[data-kl-done]').forEach((e) => { delete e.dataset.klDone; delete e.dataset.klWhy; delete e.dataset.klKey; });
+    $$('[data-kl-done]').forEach((e) => { delete e.dataset.klDone; delete e.dataset.klWhy; delete e.dataset.klKey; delete e.dataset.klExc; });
+    revealOn = false; $$('.kl-eyebtn').forEach((e) => e.remove());
     rootEl.classList.remove('kl-reveal');
     panel && panel.remove(); nav && nav.remove(); styleEl.remove();
     delete window.__klCleanup;
