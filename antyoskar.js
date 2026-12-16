@@ -36,6 +36,7 @@
     openVideos: false,
     videos: [],          // zakazane filmiki: {key, title, author, url, added}
     channels: [],        // zakazane kanały YouTube (nazwy)
+    channelsOff: [],     // kanały wyłączone oczkiem (zostają na liście, ale nie działają)
     openFiles: false,    // czy lista plików jest rozwinięta w panelu
     files: [],           // zakazane pliki: {name, info, thumb, added}
     filesName: false,    // czy do dopasowania liczy się też nazwa pliku
@@ -79,6 +80,7 @@
     out.ignore = saved.ignore && typeof saved.ignore === 'object' ? saved.ignore : {};
     out.videos = (Array.isArray(saved.videos) ? saved.videos : []).filter((e) => e && typeof e.key === 'string' && e.key);
     out.channels = (Array.isArray(saved.channels) ? saved.channels : []).filter((c) => typeof c === 'string' && c.trim());
+    out.channelsOff = (Array.isArray(saved.channelsOff) ? saved.channelsOff : []).filter((x) => typeof x === 'string');
     out.files = (Array.isArray(saved.files) ? saved.files : []).filter((e) => e && typeof e.info === 'string' && e.info);
     return out;
   };
@@ -193,7 +195,7 @@
   let videoKeys = new Set(), channelSet = new Set();
   const compileVideos = () => {
     videoKeys = new Set(S.videos.map((v) => v.key));
-    channelSet = new Set(S.channels.map((c) => fold(c).replace(/\s+/g, ' ').trim()));
+    channelSet = new Set(S.channels.filter((c) => S.channelsOff.indexOf(c) < 0).map((c) => fold(c).replace(/\s+/g, ' ').trim()));
   };
   // cache: ID filmiku -> nazwa kanału (nazwę podaje serwer strony w JSON posta, nie ma jej w HTML)
   const YT_CACHE = 'karabin_ytcache_v1';
@@ -938,7 +940,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
         const clear = h('button', { type: 'button', class: 'klp-link' }, '[Wyczyść listy]');
         clear.addEventListener('click', () => {
           if (!(S.videos.length || S.channels.length) || !confirm('Usunąć wszystkie zakazane filmiki i kanały z list?')) return;
-          S.videos = []; S.channels = []; videosChanged();
+          S.videos = []; S.channels = []; S.channelsOff = []; videosChanged();
         });
         ui.subs.videos = h('div', { class: 'klp-sub' }, ...mkFold('openVideos', 'Lista filmików',
           ui.videoList, h('div', { class: 'klp-sec', style: 'margin:6px 0 2px' }, 'Zakazane kanały'), ui.chanList,
@@ -1091,9 +1093,15 @@ html.kl-reveal hr.kl-hide{opacity:.5}
     ui.chanList.textContent = '';
     if (!S.channels.length) ui.chanList.append(h('div', { class: 'klp-note' }, 'Brak zakazanych kanałów.'));
     S.channels.forEach((c) => {
-      const rm = h('button', { type: 'button', title: 'Usuń z listy', class: 'klp-link' }, '✕');
-      rm.addEventListener('click', () => { S.channels = S.channels.filter((x) => x !== c); videosChanged(); });
-      ui.chanList.append(h('div', { class: 'klp-file' }, h('span', { class: 'klp-fname', title: c }, c), rm));
+      const off = S.channelsOff.indexOf(c) >= 0;
+      const txt = h('span', { class: 'klp-wtext' + (off ? ' off' : ''), title: c }, c);
+      const eye = eyeButton(off, () => {
+        S.channelsOff = off ? S.channelsOff.filter((x) => x !== c) : S.channelsOff.concat(c);
+        videosChanged();
+      }, 'kanał');
+      const rm = h('button', { type: 'button', class: 'klp-mini klp-x', title: 'Usuń z listy', 'aria-label': 'Usuń z listy' }, '✕');
+      rm.addEventListener('click', () => { S.channels = S.channels.filter((x) => x !== c); S.channelsOff = S.channelsOff.filter((x) => x !== c); videosChanged(); });
+      ui.chanList.append(h('div', { class: 'klp-wrow' }, txt, eye, rm));
     });
   };
   const videosChanged = () => { save(); compileVideos(); decorateVideos(); evaluateAll(); renderVideos(); };
@@ -1104,7 +1112,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
     S.channels.push(name);
     if (!S.features.videos) setFeature('videos', true);
     videosChanged();
-    toast('Dodano kanał: „' + clip(name, 30) + '”. Kliknij, aby cofnąć.', () => { S.channels = S.channels.filter((c) => c !== name); videosChanged(); });
+    toast('Dodano kanał: „' + clip(name, 30) + '”. Kliknij, aby cofnąć.', () => { S.channels = S.channels.filter((c) => c !== name); S.channelsOff = S.channelsOff.filter((c) => c !== name); videosChanged(); });
   };
   const toggleVideo = (sig, quiet) => {
     const had = videoKeys.has(sig.key);
@@ -1168,6 +1176,15 @@ html.kl-reveal hr.kl-hide{opacity:.5}
   const wordLines = () => S.words.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const EYE_ON = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
   const EYE_OFF = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" opacity=".45"/><circle cx="12" cy="12" r="3" opacity=".45"/><path d="M3 3l18 18"/>';
+  const eyeButton = (off, onClick, what) => {
+    const eye = h('button', { type: 'button', class: 'klp-mini', 'aria-pressed': String(!off),
+      title: off ? 'Wyłączone: kliknij, aby włączyć z powrotem' : 'Włączone: kliknij, aby wyłączyć na chwilę (' + what + ' zostaje na liście)', 'aria-label': off ? 'Włącz' : 'Wyłącz' });
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.innerHTML = off ? EYE_OFF : EYE_ON;
+    eye.append(svg);
+    eye.addEventListener('click', onClick);
+    return eye;
+  };
   const renderWords = () => {
     if (!ui.wordList) return;
     ui.wordList.textContent = '';
@@ -1176,15 +1193,10 @@ html.kl-reveal hr.kl-hide{opacity:.5}
     lines.forEach((line, idx) => {
       const bad = wordErrors.indexOf(line) >= 0, off = S.wordsOff.indexOf(line) >= 0;
       const txt = h('span', { class: 'klp-wtext' + (bad ? ' bad' : '') + (off ? ' off' : ''), title: line }, line);
-      const eye = h('button', { type: 'button', class: 'klp-mini', 'aria-pressed': String(!off),
-        title: off ? 'Wyłączone: kliknij, aby włączyć z powrotem' : 'Włączone: kliknij, aby wyłączyć na chwilę (słowo zostaje na liście)', 'aria-label': off ? 'Włącz słowo' : 'Wyłącz słowo' });
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.innerHTML = off ? EYE_OFF : EYE_ON;
-      eye.append(svg);
-      eye.addEventListener('click', () => {
+      const eye = eyeButton(off, () => {
         S.wordsOff = off ? S.wordsOff.filter((x) => x !== line) : S.wordsOff.concat(line);
         setWords(S.words);
-      });
+      }, 'słowo');
       const rm = h('button', { type: 'button', class: 'klp-mini klp-x', title: 'Usuń z listy', 'aria-label': 'Usuń z listy' }, '✕');
       rm.addEventListener('click', () => {
         S.wordsOff = S.wordsOff.filter((x) => x !== line);
