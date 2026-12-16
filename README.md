@@ -4,8 +4,6 @@
 
 Jeden skrypt dla [karachan.org](https://karachan.org), który dodaje panel filtrów i drobnych ulepszeń interfejsu. Działa w całości w Twojej przeglądarce, wklejony w ustawieniach strony jako **Własny JS**. Nie wymaga żadnych dodatków ani instalacji.
 
-(„Oskar” w slangu karachana to niechciany użytkownik, mniej więcej to samo co grifter.)
-
 ## Instalacja
 
 1. Otwórz ustawienia strony i zakładkę **Własny CSS / Własny JS**.
