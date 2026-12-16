@@ -1,66 +1,61 @@
 # AntyOskar
-Twój elektroniczny kompan lurku. 
-Karabin: notatki techniczne (karachan.org, silnik Mutsuba)
 
-Źródło: archiwum frontendu (TypeScript) udostępnione 2026-12-16 oraz zapisane strony wątków. Aktualny skrypt: antyoskar.js (projekt nazywa się AntyOskar; panel filtrów wklejany w Własny JS). Klucz localStorage został karabin_filters_v1, żeby nie zgubić ustawień.
+**AntyOskar – twój elektroniczny kompan lurku.**
 
-Własny JS / CSS
-Własny JS to new Function(code): odpala się raz przy starcie (przed initUX, więc przyciski .hideEntryBtn powstają dopiero później) i ponownie po „Zapisz" w ustawieniach (force). Skrypt musi sprzątać po poprzedniej instancji (window.__klCleanup) i nie zostawiać timerów.
-Wymaga zaznaczonej opcji włączającej własny JS (userJsEnabled).
-Własny CSS: @import jest wycinany.
-Struktura strony
-Board: .board > .thread#t<id>[data-board], po każdym wątku <hr>. Kreska należy do wątku PRZED nią: chowamy tylko nextElementSibling (strona robi tak samo).
-OP: .thread > .postContainer.opContainer > .post.op. Treść .postMessage (uwaga na <br>, textContent je gubi), temat .subject, plik .file > .fileInfo > .fileText z końcówką (rozmiar, WxH, czas), miniatura a.fileThumb.video, ankieta div.pollBox (jest w statycznym HTML).
-Przyciski [Ukryj] (.hideEntryBtn) tworzy JS strony; attachHideButtons szuka ich w .postInfo niezależnie od pozycji, więc przeniesienie nie powoduje dubli.
-Znacznik bota statusu: #mutsuba-bot-status (nie ma go w źródłach frontendu). Posty bota: .botBadge ("[BOT]"), pole bot w PostJSON.
-Pliki (zakazane pliki)
-Markup: .file#f<postId>_0 > .fileInfo > span.fileText (Plik: <a href="/b/src/<ts>.jpg" download="nazwa.jpg">nazwa.jpg</a> (621.75K, 1039x1711[, 1m07s])) + button.inlineActionBtn.lightboxTriggerBtn[data-lightbox-url] (tworzy go JS strony, media.ts, jest przy każdym pliku, także w odpowiedziach) + a.fileThumb[.video][data-ext] z img[src=/b/src/thumb/<ts>.jpg|gif].
-Nazwa na serwerze to timestamp uploadu, więc nie identyfikuje pliku. W DOM nie ma żadnego hasha (md5). Rozpoznajemy po tekście (rozmiar, wymiary[, czas]), opcjonalnie z nazwą oryginalną (download).
-Handler ikony Lightboxa działa tylko przy włączonej opcji lightbox, a ikona powstaje po starcie własnego JS, dlatego przechwytujemy kliknięcie delegacją na document w fazie capture (preventDefault + stopImmediatePropagation).
-Lista w localStorage (karabin_filters_v1, pole files: name, info, thumb, added). Ukrywa wątek tylko, gdy plik jest w pierwszym poście; pliki z odpowiedzi też można dodać do listy.
-Ukrywanie „jak ręcznie” (natywne)
-Strona trzyma ukryte wątki w localStorage.mutsuba_prefs: hiddenThreads["b:<id>"] = true i hiddenThreadTitles["b:<id>"] (temat — treść, do 80 znaków, ... na końcu). Z tego czytają: widok boardu (syncHiddenStateOnContainer: placeholder „Ukryty wątek #id [Pokaż]” lub hardHiddenThread, razem z <hr>), katalog (syncCatalogHiding, karty .thread.catalogCard[data-board][data-thread-id], id thread-<id>) i zakładka „Ukryte wątki” w ustawieniach.
-Skrypt dopisuje wpisy bezpośrednio do tego JSON-a (reszta ustawień nietknięta) i wysyła window event mutsuba:prefs-changed; strona sama przerysowuje board i katalog. Listener motywu przy tym zdarzeniu tylko stosuje CSS użytkownika, nie uruchamia ponownie własnego JS.
-Własność: karabin_filters_v1.auto = klucze ukryte przez skrypt, ignore = klucze odkryte ręcznie po naszym ukryciu (nie ukrywamy ich ponownie). Gdy filtr przestaje pasować, cofamy tylko wpisy z auto; ręczne ukrycia użytkownika zostają. Wpisy starsze niż 30 dni są czyszczone. Strona sama usuwa z listy wątki, których nie ma już w threads.json.
-Gdy enableHiddenThreads jest wyłączone na stronie albo nie ma zapisanych ustawień, skrypt wraca do lokalnego ukrywania (klasa kl-hide).
-Katalog: karta ma tylko .teaser (skrót treści, bez ankiety i bez wymiarów wideo; embed to .catalogBadge), więc w katalogu działają słowa i @karalinka, a reszta tylko pośrednio przez wpisy dodane na liście tematów.
-Embedy YouTube i kanały
-Markup: .file > .fileInfo > span.fileText (Embed: <a href="https://youtu.be/ID">tytuł</a>) + button.embedToggleBtn ([Powiększ]), .fileEmbed > iframe[src=youtube.com/embed/ID]. Brak .fileThumb, więc strona (bindThumbElements) nie dorabia ikony Lightboxa; skrypt dorabia ją sam (te same klasy i SVG viewBox 0 0 34 14), strona jej nie bindowała, bo wiąże tylko .fileThumb.
-Filmik rozpoznajemy po ID (youtu.be, watch?v=, embed, shorts, live). Tytuł w nawiasie na końcu (np. „( Official Music Video )”) wygląda jak info pliku, więc fileSig pomija .file z .fileEmbed.
-W HTML nie ma kanału. AttachmentJSON (core/types.ts) ma embed_url, embed_title, embed_author, embed_duration; skrypt pobiera /{board}/post/{postId}.json (jednorazowo na filmik, cache w localStorage karabin_ytcache_v1) tylko, gdy lista kanałów nie jest pusta lub użytkownik dodaje filmik. Nieweryfikowane na żywym API (Cloudflare blokuje sandbox), parsowanie jest defensywne (szuka embed_author rekurencyjnie).
-AttachmentJSON.md5_hash? istnieje w typach: jeśli API publiczne go zwraca, można blokować pliki po hashu (dokładne duplikaty) zamiast po rozmiarze i wymiarach. Do sprawdzenia na żywo w /b/res/<id>.json.
-Skróty klawiszowe i spoilery
-Domyślny skrót dodawania zaznaczenia do słów: Ctrl+Shift+X (wolny w Chrome i Edge wg ich list skrótów; w Firefoksie w polach tekstowych zmienia kierunek tekstu, ale skrypt go przechwytuje). Strona sama używa tylko Alt+litera (BBCode w polu posta, bez Shift) i Ctrl+F w trybie chunków. Unikać Ctrl+Alt (AltGr = polskie znaki) i Alt+Shift (przełączanie układu klawiatury w Windows).
-Skróty zapisywane po e.code (niezależnie od układu), w karabin_filters_v1.keys; zmiana w panelu (sekcja „Skróty klawiszowe”, nagrywanie klawiszy, Esc anuluje, Backspace wyłącza).
-Spoiler w poście to <s>tekst</s>; textContent obejmuje go, więc filtr słów go widzi, a zaznaczenie z spoilerem też trafia na listę. Fraza ze spacjami dopasowuje się jako całość (białe znaki w tekście i frazie są ujednolicane).
-Okno komentarza (rozciąganie)
-Formularz: form#postform > table.postForm#postForm > tr > td.formLabel + td. W komórce komentarza: div.bbcodeBar (SSR), potem <textarea name="com" cols="40" rows="5">. Strona (attachBBCodeBar) szuka paska jako previousElementSibling textarei, więc textarei NIE wolno opakowywać w inny element.
-Natywny uchwyt (resize) daje tylko pion; skrypt ustawia resize:none i dokłada własny div.kl-grip w prawym dolnym rogu (komórka dostaje position:relative).
-Tabela formularza jest wyśrodkowana, więc przeciągnięcie o dx dodaje 2·dx do szerokości tabeli i textarei: okno rośnie po równo na boki, a uchwyt zostaje pod kursorem. Wysokość rośnie o dy. Szerokość ograniczona do okna przeglądarki (−24 px), nie węższe niż domyślnie.
-Zapis w karabin_filters_v1.form = {ex, h} (dodatkowa szerokość, wysokość); ponownie stosowane przy zmianie rozmiaru okna. Dwuklik w uchwyt = rozmiar domyślny. Wyłączenie funkcji przywraca oryginalne style inline (stash/unstash).
-Tymczasowe odkrycie i wyjątki (oko)
-Napis na dole panelu („Ukryto na tej stronie: N (…)”) jest przyciskiem. Klik = tryb odkrycia (tylko w pamięci, po odświeżeniu znów ukryte): wątki ukryte przez skrypt wracają, z ramką i powodem (html.kl-reveal + .kl-hide), a przy każdym pojawia się oko .kl-eyebtn za [-] na pasku posta. W trybie „jak ręcznie” na czas odkrycia wpisy zdejmujemy z hiddenThreads strony (i z S.auto), a przy ponownym kliknięciu evaluate dopisuje je znowu.
-Oko = wyjątek (biała lista): karabin_filters_v1.ignore[“b:<id>”] = {t, w:1} (wpisy w czyszczone po 180 dniach, zwykłe po 30). Wątek z wyjątkiem dostaje data-kl-exc, nie jest ukrywany i w trybie odkrycia ma zaznaczone oko (ponowny klik cofa wyjątek). Ten sam ignore obsługuje ręczne odkrycie wątku na stronie.
-W katalogu nie ma pasków postów, więc oka tam nie ma (wyjątki ustawia się na liście tematów).
-Ukryte deski na pasku
-Skrypt dopisuje do ostatniej grupy #menu .navGroup linki a[data-short] dla /элита/, /test/, /wykop/ (przed zamykającym ]). Strona liczy dymki .haze (nowe posty) dla każdego a[data-short] z /notify.json, więc działają tylko, jeśli serwer podaje te deski w notify.json (do sprawdzenia na żywo).
-Zdarzenia (window)
-mutsuba:posts-added (detail.nodes; page loader wysyła nowe .thread, wątek wysyła posty), mutsuba:chunk-restored, mutsuba:prefs-changed.
-Pasek i panele
-Ikony: #menu .navUtility > a.navIconBtn > svg.navIcon + span.navIconLabel (kolor idzie z CSS motywu, ikony używają currentColor).
-„Obserwowane": aside#thread-watcher (.watcherHeader, .watcherBody), fixed, przeciągalny i przypinalny. Klasy na <html>: watcher-hidden, watcher-panel-hidden.
-Zmienne motywu: --bg-post --text-color --border-color --box-border --link-color --link-hover --box-header-bg --box-header-text. Zmiana stylu podmienia <link id="theme-css"> (zdarzenie load).
-Maskotka
-.mascot (<karalinka-3d>, film div.mascot, canvas.mascotCanvas). CSS tylko ukrywa. Opcja showMascot (Ustawienia → Maskotka) w ogóle jej nie montuje (bez pobierania modelu 3D). Decyzja użytkownika: maskotkę wyłączamy opcją strony, w panelu filtrów jej nie ma.
-Natywne ukrywanie i API
-Ukryte wątki: localStorage.mutsuba_prefs.hiddenThreads["b:<id>"] = true, plus hardThreadHiding. Katalog (.catalogCard) dzieli tę listę. Wpisy czyści ustawienia przez /{board}/threads.json. Nie używamy (wpisy są trwałe).
-API: /{board}/threads.json (no, time, bumped, last_modified, replies, images), /{board}/res/{id}.json (posty: poll, files[] z width/height, bot, com), /{board}/post/{id}.json. Z Cloudflare: przeglądarka przechodzi, fetch z sandboxa nie.
-core/devmark.ts to odcisk przeglądarki do blokad, bez związku z filtrami.
-Nierozwiązane / pomysły
-Tło z „łysiakiem" w stylu testorange (nieznany selektor, trzeba Zbadaj na body/html).
-Katalog: karty nie mają danych o ankiecie ani wideo.
-Pomysły: filtr postów bota (.postContainer:has(.botBadge)), filtr po liczbie odpowiedzi (threads.json), eksport/import ustawień panelu.
-## Nierozwiązane / pomysły
-- Tło z „łysiakiem" w stylu testorange (nieznany selektor, trzeba Zbadaj na `body`/`html`).
-- Katalog: karty nie mają danych o ankiecie ani wideo.
-- Pomysły: filtr postów bota (`.postContainer:has(.botBadge)`), filtr po liczbie odpowiedzi (threads.json), eksport/import ustawień panelu.
+Jeden skrypt dla [karachan.org](https://karachan.org), który dodaje panel filtrów i drobnych ulepszeń interfejsu. Działa w całości w Twojej przeglądarce, wklejony w ustawieniach strony jako **Własny JS**. Nie wymaga żadnych dodatków ani instalacji.
+
+(„Oskar” w slangu karachana to niechciany użytkownik, mniej więcej to samo co grifter.)
+
+## Instalacja
+
+1. Otwórz ustawienia strony i zakładkę **Własny CSS / Własny JS**.
+2. Zaznacz opcję włączającą własny JS.
+3. Wklej całą zawartość pliku [`antyoskar.js`](antyoskar.js) w pole **Własny JS** (to jedyny potrzebny skrypt, zastępuje poprzednie wersje).
+4. Kliknij **Zapisz**.
+
+Na prawym końcu górnego paska pojawi się ikona AntyOskara. Kliknięcie otwiera panel w kolorach strony, który można przeciągać, zwijać i zamykać. Aktualizacja to wklejenie nowej wersji w to samo miejsce i **Zapisz**.
+
+## Funkcje
+
+Każdą funkcję można osobno włączyć i wyłączyć w panelu. Ustawienia zapisują się w przeglądarce (`localStorage`).
+
+### Ukrywanie wątków
+
+Filtry sprawdzają pierwszy post wątku na liście tematów.
+
+- **Wątki z ankietą**: chowa tematy, które zaczynają się od ankiety.
+- **Pionowe wideo (typu TikTok)**: chowa tematy z pionowym wideo w pierwszym poście. Próg proporcji (wysokość / szerokość) da się ustawić.
+- **Wątki zaczynające się od @karalinka**: chowa tematy, które zaczynają się od wzmianki bota.
+- **Słowa zakazane**: chowa tematy z danym słowem, frazą (kilka słów jako całość) albo wyrażeniem regularnym `/wzór/i` w treści lub temacie. Spoilery też są sprawdzane. Opcje: tylko całe słowa, ignorowanie polskich znaków. Lista ma pole z plusem, małe oko (wyłącza słowo na chwilę, bez usuwania go z listy) i ✕ (usuwa).
+- **Dodawanie słów skrótem**: zaznacz tekst i naciśnij skrót (domyślnie `Ctrl+Shift+X`), a fraza trafi na listę. Skróty zmienisz na dole panelu.
+- **Zakazane pliki**: ikona obrazka przy pliku (zamiast Lightboxa) dodaje go do listy, a wątki z takim plikiem znikają. Miniatury na liście są zasłonięte okiem, dopóki w nie nie klikniesz. Plik rozpoznawany jest po rozmiarze i wymiarach (opcjonalnie też po nazwie), bo strona nie podaje hasha.
+- **Zakazane filmiki (YouTube)**: ta sama ikona przy embedach dodaje filmik do listy. Można też blokować całe kanały (po nazwie kanału; oko i ✕ działają jak przy słowach).
+- **Ukrywaj jak ręcznie**: wątki z filtrów trafiają do natywnej listy „Ukryte wątki” w ustawieniach strony i znikają też z katalogu, tak jakbyś kliknął `[-]`. Wątków, które sam odkryjesz, skrypt nie ukrywa ponownie.
+
+### Tymczasowe odkrywanie i wyjątki
+
+Napis na dole panelu („Ukryto na tej stronie: 12 (wideo 10, ankiety 1, @karalinka 1)”) jest klikalny.
+
+- Pierwsze kliknięcie tymczasowo pokazuje ukryte wątki, z ramką i powodem ukrycia. Przy każdym pojawia się małe oko za przyciskiem `[-]`.
+- Kliknięte oko oznacza **wyjątek**: taki wątek nie będzie już ukrywany przez filtry (zapamiętywane na pół roku).
+- Drugie kliknięcie w napis ukrywa wątki z powrotem, poza wyjątkami. Ponowne kliknięcie oka cofa wyjątek.
+
+### Wygląd strony
+
+- **Znacznik „Karalinka: online”**: chowa plakietkę ze statusem bota.
+- **Banner na górze**: chowa losowy banner i nie wczytuje go.
+- **Ukryte deski na pasku**: dodaje `/элита/`, `/test/` i `/wykop/` na końcu listy desek.
+- **Pasek działów: same nazwy**: usuwa „Ogólne:”, „Tematyczne:”, „Inne:” i nawiasy, z równymi odstępami.
+- **`[-]` zamiast `[Ukryj]`**: przenosi przycisk ukrywania wątku na koniec paska posta i skraca go.
+- **Rozciągane okno komentarza**: uchwyt w rogu okna pisania poszerza je na boki (równo z obu stron, okno zostaje wycentrowane) i w dół. Dwuklik w uchwyt przywraca domyślny rozmiar.
+
+## Ograniczenia
+
+- Filtry działają na listach tematów (strona działu, katalog), nie wewnątrz otwartego wątku. W katalogu działają tylko słowa i `@karalinka`, bo karta wątku ma tylko skrót treści.
+- Blokowanie kanałów YouTube korzysta z nazwy kanału, którą podaje serwer strony. Nazwa musi być identyczna.
+- Dymki z liczbą nowych postów przy ukrytych deskach zadziałają tylko wtedy, gdy serwer podaje te deski w `/notify.json`.
+- Skrypt był testowany na odtworzonej strukturze strony. Jeśli po zmianach na karachanie coś przestanie działać, zgłoś to w Issues.
+
+## Dla zaawansowanych
+
+Nowe funkcje dopisuje się jako kolejne obiekty w tablicy `FEATURES` (opis w nagłówku pliku): `filter` (ukrywanie wątków), `css`, `on` / `off` / `nodes` (zmiany w DOM). Klucz `localStorage` to `karabin_filters_v1` (nazwa ze starych czasów, żeby nie zgubić ustawień).
