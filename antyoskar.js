@@ -452,6 +452,13 @@
   /* ============================================================
      FUNKCJE – tu dopisujemy kolejne
      ============================================================ */
+  // miniatura w katalogu może się doczytać już po pierwszej ocenie: oceniamy wątek ponownie, gdy się załaduje
+  const thumbWatch = new WeakSet();
+  const watchThumb = (t, img) => {
+    if (thumbWatch.has(img)) return;
+    thumbWatch.add(img);
+    img.addEventListener('load', () => { thumbWatch.delete(img); if (dead) return; evaluate([t]); updateInfo(); }, { once: true });
+  };
   const START_KARALINKA = /^\s*@karalinka\b/i;
   const FEATURES = [
     {
@@ -461,8 +468,14 @@
     },
     {
       id: 'portrait', group: 'threads', label: 'Pionowe wideo (typu TikTok)',
-      hint: 'wideo w pierwszym poście, wyższe niż szersze',
+      hint: 'wideo w pierwszym poście, wyższe niż szersze (w katalogu: po proporcjach miniatury)',
       filter: (t) => {
+        if (t.classList.contains('catalogCard')) {      // katalog nie podaje wymiarów wideo: oceniamy po proporcjach miniatury (zachowuje proporcje filmu)
+          const img = $('.catalogThumbLink.video img', t);
+          if (!img) return null;
+          if (!(img.complete && img.naturalWidth > 0)) { watchThumb(t, img); return null; }
+          return img.naturalHeight / img.naturalWidth >= S.ratio ? { key: 'portrait', why: 'pionowe wideo (miniatura ' + img.naturalWidth + 'x' + img.naturalHeight + ')' } : null;
+        }
         for (const f of $$('.post.op .file', t)) {
           if (!$('a.fileThumb.video', f)) continue;
           const info = $('.fileText', f);
