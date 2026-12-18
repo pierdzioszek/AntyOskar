@@ -20,6 +20,7 @@
     features: {
       poll: true, portrait: true, karalinka: true, words: true, files: true, videos: true, formResize: true,
       botStatus: true, banner: true, navNames: true, hideBtn: true, hiddenBoards: true,
+      spoilers: false,     // wyjątek: domyślnie wyłączone, użytkownik włącza sam
     },
     ratio: 1.2,          // próg "pionowego" wideo: wysokość / szerokość
     wordsOff: [],        // wpisy z listy wyłączone oczkiem (zostają na liście, ale nie działają)
@@ -559,8 +560,34 @@
       hint: 'róg okna pisania: poszerza na boki (równo z obu stron) i w dół; dwuklik w uchwyt = reset',
       on: () => mountForm(), off: () => unmountForm(), nodes: () => mountForm(),
     },
+    {
+      id: 'spoilers', group: 'look', label: 'Spoilery zawsze odkryte',
+      hint: 'tekst w spoilerach jest widoczny cały czas, jakby najechała na niego mysz',
+      css: () => spoilerCss(),
+    },
   ];
   const GROUPS = { threads: 'Ukrywanie wątków', look: 'Wygląd strony' };
+
+  /* ---------- spoilery zawsze odkryte ---------- */
+  // Wygląd „po najechaniu” bierzemy wprost z reguł :hover aktualnego motywu (spoiler to <s>), więc pasuje do każdego stylu.
+  const SPOILER_SEL = /(^|[\s>+~])(s|\.spoiler)(?![\w-])/i;
+  const spoilerCss = () => {
+    const out = [];
+    const walk = (rules) => {
+      for (const r of Array.from(rules || [])) {
+        if (r.cssRules && !r.selectorText) { walk(r.cssRules); continue; }
+        if (!r.selectorText || r.selectorText.indexOf(':hover') < 0 || !r.style) continue;
+        const sels = r.selectorText.split(',').map((x) => x.trim()).filter((x) => x.indexOf(':hover') >= 0 && SPOILER_SEL.test(x.replace(/:hover/g, '')));
+        if (!sels.length) continue;
+        const decl = [];
+        for (let i = 0; i < r.style.length; i++) { const k = r.style[i]; decl.push(k + ':' + r.style.getPropertyValue(k) + ' !important'); }
+        if (decl.length) out.push(sels.map((x) => x.replace(/:hover/g, '')).join(',') + '{' + decl.join(';') + '}');
+      }
+    };
+    for (const sh of Array.from(document.styleSheets)) { try { walk(sh.cssRules); } catch (e) { /* arkusz z innej domeny */ } }
+    if (out.length) return out.join('\n');
+    return '.postMessage s{color:inherit !important;background:rgba(128,128,128,.28) !important;text-decoration:none !important;text-shadow:none !important}';
+  };
 
   /* ---------- CSS ---------- */
   const BASE_CSS = `
@@ -657,7 +684,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
   const styleEl = h('style', { id: ID.style });
   document.head.appendChild(styleEl);
   const rebuildCss = () => {
-    styleEl.textContent = BASE_CSS + FEATURES.filter((f) => f.css && S.features[f.id]).map((f) => f.css).join('\n');
+    styleEl.textContent = BASE_CSS + FEATURES.filter((f) => f.css && S.features[f.id]).map((f) => (typeof f.css === 'function' ? safe(f.css) || '' : f.css)).join('\n');
   };
 
   /* ---------- filtrowanie wątków ---------- */
@@ -1458,7 +1485,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
   };
   const onResize = () => placeSoon();
   const themeLink = document.getElementById('theme-css');
-  const onTheme = () => later(() => { syncTheme(); placeSoon(); if (S.features.navNames) safe(fixNavGap); }, 50);
+  const onTheme = () => later(() => { syncTheme(); placeSoon(); if (S.features.navNames) safe(fixNavGap); if (S.features.spoilers) rebuildCss(); }, 50);
 
   /* ---------- start ---------- */
   const rootEl = document.documentElement;
@@ -1479,6 +1506,7 @@ html.kl-reveal hr.kl-hide{opacity:.5}
   document.addEventListener('click', onFileBtn, true);
   document.addEventListener('keydown', onKey, true);
   themeLink && themeLink.addEventListener('load', onTheme);
+  if (S.features.spoilers) later(rebuildCss, 800);                 // arkusze motywu mogą dojść po starcie skryptu
   [0, 250, 1000, 3000].forEach((ms) => later(() => { applyDom(); mountNav(); attachWatcher(); syncTheme(); placeSoon(); }, ms));
   if (S.panelOpen) togglePanel(true);
 
