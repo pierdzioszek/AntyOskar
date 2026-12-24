@@ -19,7 +19,7 @@
   const DEFAULTS = {
     features: {
       poll: true, portrait: true, karalinka: true, words: true, files: true, videos: true, formResize: true,
-      botStatus: true, banner: true, navNames: true, hideBtn: true, hiddenBoards: true,
+      botStatus: true, banner: true, globalMsg: true, navNames: true, hideBtn: true, hiddenBoards: true,
       spoilers: false,     // wyjątek: domyślnie wyłączone, użytkownik włącza sam
     },
     ratio: 1.2,          // próg "pionowego" wideo: wysokość / szerokość
@@ -534,8 +534,12 @@
       css: '#mutsuba-bot-status{display:none !important}',
     },
     {
+      id: 'globalMsg', group: 'look', label: 'Komunikat administracji na górze',
+      css: '#globalMessage,.globalMessage,#globalMessage + hr,.globalMessage + hr{display:none !important}',
+    },
+    {
       id: 'banner', group: 'look', label: 'Banner na górze',
-      css: '.boardBannerImgWrap{display:none !important}',
+      css: '.boardBannerImgWrap{display:none !important}.boardBanner + hr{display:none !important}',
       on: bannerOn, off: bannerOff,
     },
     {
